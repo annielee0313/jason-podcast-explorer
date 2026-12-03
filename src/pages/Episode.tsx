@@ -3,7 +3,7 @@ import { Footer, Header } from '../components/Header';
 import { PlayIcon, ThemeChip } from '../components/ui';
 import { TranscriptPanel } from '../components/TranscriptPanel';
 import { YouTubeEmbed } from '../components/YouTubeEmbed';
-import { about, episodeByNumber, formatDuration, relatedEpisodes, themeById, transcriptEps } from '../lib/data';
+import { about, articlesForEpisode, episodeByNumber, formatDuration, relatedEpisodes, themeById, transcriptEps } from '../lib/data';
 
 const SHOW_TRANSCRIPT = false;
 
@@ -25,6 +25,7 @@ export default function EpisodePage() {
   }
 
   const related = relatedEpisodes(ep);
+  const epArticles = articlesForEpisode(ep.ep);
   // Transcripts (and the audio player that lives with them) are hidden for now (2026-10-21);
   // flip SHOW_TRANSCRIPT to bring them back. The cleaned files stay in data/transcripts-web.
   const hasTranscript = SHOW_TRANSCRIPT && transcriptEps.includes(ep.ep);
@@ -57,6 +58,13 @@ export default function EpisodePage() {
           <div className="grow" style={{ flex: '999 1 640px', display: 'flex', flexDirection: 'column', gap: 24 }}>
             {/* Only what this episode actually has: no empty placeholders for missing data. */}
             {ep.youtubeId && <YouTubeEmbed id={ep.youtubeId} title={ep.title} ep={ep.ep} />}
+            {epArticles.map((a) => (
+              <Link key={a.slug} to={`/articles/${a.slug}/`} className="article-listen soft" data-track="episode_article_click" data-slug={a.slug}>
+                <span className="kicker kicker-light">文章</span>
+                <strong>{a.title}</strong>
+                <span className="muted">{a.dek}</span>
+              </Link>
+            ))}
             {ep.takeaways.length > 0 && (
               <div className="card">
                 <h2 style={{ fontSize: 20, marginBottom: 20 }}>這集在聊</h2>

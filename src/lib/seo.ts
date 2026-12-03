@@ -1,4 +1,4 @@
-import { about, curation, episodeByNumber, episodes, industryOf, themeById, themes, topicFacts, type Episode, type ThemeId } from './data';
+import { about, articleBySlug, articles, curation, episodeByNumber, episodes, industryOf, themeById, themes, topicFacts, type Article, type Episode, type ThemeId } from './data';
 
 /**
  * Per-route <head>: title, description, canonical URL, Open Graph and JSON-LD.
@@ -65,6 +65,37 @@ const crumbs = (items: [string, string][]) => ({
   itemListElement: items.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: abs(path) })),
 });
 
+
+/** Article page: Article (with the episodes it is about) + FAQPage + breadcrumbs. Drafts are noindex. */
+function articleHead(a: Article): Head {
+  const url = abs(`/articles/${a.slug}/`);
+  const eps = a.eps.map(episodeByNumber).filter((e): e is Episode => !!e);
+  return {
+    title: `${a.title}｜${SHOW}`,
+    description: a.dek.length > 160 ? a.dek.slice(0, 157) + '…' : a.dek,
+    url,
+    type: 'article',
+    noindex: a.status !== 'published',
+    image: eps[0] ? episodeImage(eps[0].ep) : undefined,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Article', headline: a.title, description: a.dek, url, datePublished: a.date, inLanguage: 'zh-Hant-TW',
+          author: { '@type': 'Organization', name: `《${SHOW}》編輯` },
+          publisher: { '@type': 'Organization', name: `${about.company.name} ${about.company.nameEn}`, url: about.company.website },
+          isPartOf: { '@id': `${SITE_URL}#series` },
+          about: eps.map((e) => ({ '@type': 'PodcastEpisode', name: e.title, episodeNumber: e.ep, url: abs(`/episode/${e.ep}/`) })),
+          mentions: eps.map((e) => ({ '@type': 'Person', name: e.guest, ...(e.org ? { jobTitle: e.org } : {}) })),
+          citation: a.sources.map((s) => s.url),
+        },
+        { '@type': 'FAQPage', mainEntity: a.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
+        crumbs([['首頁', '/'], ['文章', '/articles/'], [a.title, `/articles/${a.slug}/`]]),
+      ],
+    },
+  };
+}
+
 export function headFor(pathname: string): Head {
   if (/^\/topics\/?$/.test(pathname)) {
     return {
@@ -107,6 +138,29 @@ export function headFor(pathname: string): Head {
         ],
       },
     };
+  }
+  if (/^\/articles\/?$/.test(pathname)) {
+    return {
+      title: `文章：從節目整理的重點｜${SHOW}`,
+      description: `從《${SHOW}》的訪談整理的文章：來賓的做法與觀點，引言附節目時間。`,
+      url: abs('/articles/'),
+      type: 'website',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'CollectionPage', name: `文章｜${SHOW}`, url: abs('/articles/'), inLanguage: 'zh-Hant-TW', isPartOf: { '@id': `${SITE_URL}#series` },
+            mainEntity: { '@type': 'ItemList', itemListElement: articles.map((a, i) => ({ '@type': 'ListItem', position: i + 1, url: abs(`/articles/${a.slug}/`), name: a.title })) },
+          },
+          crumbs([['首頁', '/'], ['文章', '/articles/']]),
+        ],
+      },
+    };
+  }
+  const art = pathname.match(/^\/articles\/([a-z0-9-]+)\/?$/);
+  if (art) {
+    const a = articleBySlug(art[1]);
+    if (a) return articleHead(a);
   }
   const ep = pathname.match(/^\/episode\/(\d+)\/?$/);
   if (ep) {
@@ -221,6 +275,7 @@ export function sitemapXml() {
     { loc: abs('/topics/'), lastmod: episodes[0]?.date },
     ...themes.map((t) => ({ loc: abs(`/topics/${t.id}/`), lastmod: topicFacts(t.id as ThemeId).latest?.date })),
     ...episodes.map((e) => ({ loc: abs(`/episode/${e.ep}/`), lastmod: e.date })),
+    ...articles.filter((a) => a.status === 'published').flatMap((a, i) => [...(i === 0 ? [{ loc: abs('/articles/'), lastmod: a.date }] : []), { loc: abs(`/articles/${a.slug}/`), lastmod: a.date }]),
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -253,13 +308,25 @@ function llmsHeader() {
 `;
 }
 
+
+/** Published articles for llms.txt (titles) and llms-full.txt (key points and FAQ). */
+const liveArticles = () => articles.filter((a) => a.status === 'published');
+function articleLines() {
+  const list = liveArticles();
+  return list.length ? `## 文章\n\n${list.map((a) => `- [${a.title}](${abs(`/articles/${a.slug}/`)}): ${a.dek}`).join('\n')}\n\n` : '';
+}
+function articlesFull() {
+  const list = liveArticles();
+  return list.length ? `## 文章\n\n${list.map((a) => `### ${a.title}\n\n- 網址：${abs(`/articles/${a.slug}/`)}\n- 相關集數：${a.eps.map((n) => `EP.${n}`).join('、')}\n- 重點：\n${a.keyPoints.map((p) => `  - ${p}`).join('\n')}\n- 常見問題：\n${a.faq.map((f) => `  - ${f.q} ${f.a}`).join('\n')}`).join('\n\n')}\n\n` : '';
+}
+
 export function llmsTxt() {
   return `${llmsHeader()}
 ## 推薦從這裡開始
 
 ${curation.paths.map((p) => `- ${p.title}：${p.blurb} ${p.eps.map((n) => `[EP.${n}](${abs(`/episode/${n}/`)})`).join('、')}`).join('\n')}
 
-## 依主題
+${articleLines()}## 依主題
 
 ${themes.map((t) => `- [${t.name}](${abs(`/topics/${t.id}/`)}): ${topicFacts(t.id as ThemeId).eps.length} 集`).join('\n')}
 
@@ -276,7 +343,7 @@ ${episodes.map(epLine).join('\n')}
 
 export function llmsFullTxt() {
   return `${llmsHeader()}
-## 全部集數與節目重點（新到舊）
+${articlesFull()}## 全部集數與節目重點（新到舊）
 
 ${episodes.map((e) => `### EP.${e.ep}｜${e.title}
 

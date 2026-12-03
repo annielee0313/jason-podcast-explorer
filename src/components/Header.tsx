@@ -105,6 +105,7 @@ export function Header({ tool }: { tool?: string }) {
         {SECTIONS.map((s) => (
           <button key={s.id} type="button" className="nav-link" onClick={() => go({ scrollTo: s.id })}>{s.label}</button>
         ))}
+        <Link to="/articles/" className="nav-link" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>文章</Link>
         <ListenMenu />
       </nav>
 
@@ -132,6 +133,7 @@ export function Header({ tool }: { tool?: string }) {
             ))}
           </ol>
           <div className="menu-sheet-links">
+            <Link to="/articles/" onClick={() => setMenuOpen(false)}>文章<ArrowIcon /></Link>
             {PLATFORMS.filter((p) => p.label !== 'SoundOn').map((p, i) => (
               <a key={p.label} className={i === 0 ? 'ink' : ''} href={p.href} target="_blank" rel="noreferrer">{p.label}<ArrowUpRightIcon /></a>
             ))}
@@ -163,6 +165,7 @@ export function Footer() {
         </div>
         <div className="footer-col">
           <span className="footer-h">主題</span>
+          <Link to="/articles/">文章</Link>
           {themes.map((t) => <Link key={t.id} to={`/topics/${t.id}/`}>{t.name}</Link>)}
         </div>
         <div className="footer-col">

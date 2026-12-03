@@ -5,6 +5,7 @@ import questionsJson from '../../data/questions.sample.json';
 import aboutJson from '../../data/about.json';
 import facetsJson from '../../data/facets.json';
 import deckJson from '../../data/deck.json';
+import articlesJson from '../../data/articles.json';
 
 export type ThemeId = 'ai' | 'brand' | 'leadership' | 'resilience' | 'health' | 'money';
 
@@ -167,3 +168,39 @@ export function topicFacts(id: ThemeId) {
   const topIndustries = [...byIndustry].filter(([n]) => n !== noIndustry.name).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n);
   return { eps, topIndustries, latest: eps[0], first: eps[eps.length - 1], paths: curation.paths.filter((p) => p.theme === id) };
 }
+
+/**
+ * Blog articles (/articles/), written from episodes for search and AI answers. Body text is an
+ * editorial summary (labelled 編輯整理 in the UI); quotes are verbatim transcript lines with
+ * their audio time in seconds. Drafts are shown only in dev until the team approves them.
+ */
+export interface ArticleQuote { text: string; t: number; ep: number; who: string; org?: string }
+export interface ArticleSection { h: string; body: string[]; quote?: ArticleQuote; quotes?: ArticleQuote[] }
+export interface Article {
+  slug: string;
+  status: 'draft' | 'published';
+  /** episode: one episode in depth; roundup: several guests on one question. */
+  kind: 'episode' | 'roundup';
+  title: string;
+  dek: string;
+  date: string;
+  eps: number[];
+  themes: ThemeId[];
+  author: string;
+  keyPoints: string[];
+  sections: ArticleSection[];
+  guestBox?: { name: string; role: string; lines: string[] };
+  faq: { q: string; a: string }[];
+  sources: { label: string; url: string }[];
+  related: { ep: number; why: string }[];
+  /** A comparison table (roundups). */
+  table?: { caption: string; cols: string[]; rows: string[][] };
+  /** Later public news about the guests, from 來賓近況; always with a source. */
+  updates: { who: string; text: string; source: string; url: string }[];
+}
+const allArticles = (articlesJson.articles as Article[]).slice().sort((a, b) => b.date.localeCompare(a.date));
+/** Published articles, plus drafts on the dev server and in demo builds (VITE_SHOW_DRAFTS=1). */
+export const articles = allArticles.filter((a) => a.status === 'published' || import.meta.env.DEV || import.meta.env.VITE_SHOW_DRAFTS === '1');
+export const articleBySlug = (slug: string) => articles.find((a) => a.slug === slug);
+/** Articles that draw on an episode, for the 相關文章 link on episode pages. */
+export const articlesForEpisode = (ep: number) => articles.filter((a) => a.eps.includes(ep));
