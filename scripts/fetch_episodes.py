@@ -32,6 +32,9 @@ APPLE_SHOW_ID = "1532218131"
 ROOT = Path(__file__).resolve().parent.parent
 EPISODES_PATH = ROOT / "data" / "episodes.json"
 AUDIO_PATH = ROOT / "data" / "audio_urls.json"
+# The raw 來賓 line last seen in the feed, per episode: lets a real edit in SoundOn through
+# while hand fixes to the guest/org split survive re-imports.
+GUEST_LINES_PATH = ROOT / "data" / "guest_lines.json"
 ABOUT_PATH = ROOT / "data" / "about.json"
 
 NS = {
@@ -114,10 +117,11 @@ def parse_item(item: ET.Element) -> dict | None:
     desc_raw = item.findtext("content:encoded", namespaces=NS) or item.findtext("description") or ""
     desc = strip_html(desc_raw)
 
-    guest, org = "", ""
+    guest, org, guest_line = "", "", ""
     gm = re.search(r"來賓[:：]\s*(.+)", desc)
     if gm:
-        guest, org = split_guest(gm.group(1).strip())
+        guest_line = re.sub(r"\s+", " ", gm.group(1)).strip()
+        guest, org = split_guest(guest_line)
 
     takeaways = [
         re.sub(r"^☑️\s*", "", line).strip().rstrip("。！!")
@@ -138,6 +142,7 @@ def parse_item(item: ET.Element) -> dict | None:
         "org": org,
         "takeaways": takeaways,
         "_audio": enclosure.get("url") if enclosure is not None else None,
+        "_guestLine": guest_line,
         # The episode's own page on SoundOn (the feed's <link>).
         "soundonUrl": (item.findtext("link") or "").strip() or None,
     }
@@ -194,11 +199,16 @@ def main() -> int:
 
     existing = {e["ep"]: e for e in json.loads(EPISODES_PATH.read_text("utf-8"))} if EPISODES_PATH.exists() else {}
     audio = json.loads(AUDIO_PATH.read_text("utf-8")) if AUDIO_PATH.exists() else {}
+    guest_lines = json.loads(GUEST_LINES_PATH.read_text("utf-8")) if GUEST_LINES_PATH.exists() else {}
 
     apple = apple_episode_urls()
     merged, added, updated = [], 0, 0
     for p in parsed:
         audio_url = p.pop("_audio")
+        line = p.pop("_guestLine")
+        seen = guest_lines.get(str(p["ep"]))
+        if line:
+            guest_lines[str(p["ep"])] = line
         # SoundOn changes the ?timestamp= on every re-save of the file; same path = same audio,
         # so keep the stored link (otherwise every re-save becomes a commit and a redeploy).
         old_audio = audio.get(str(p["ep"]), "")
@@ -212,10 +222,15 @@ def main() -> int:
                 if f in old:
                     row[f] = old[f]
             # guest/org are imported once, then curated: the guest-line split is a heuristic and
-            # names get corrected by hand (e.g. EP.227 孫健慎 Jason Sun), so existing values win.
-            for f in ("guest", "org"):
-                if old.get(f):
-                    row[f] = old[f]
+            # names get corrected by hand (e.g. EP.227 孫健慎 Jason Sun), so existing values win,
+            # unless the 來賓 line itself was edited in the feed since we last saw it.
+            if line and seen is not None and seen != line:
+                print(f"EP.{p['ep']}: 來賓 line changed in the feed ({seen} → {line}); "
+                      f"guest/org now {row['guest']} / {row['org']}: check the split")
+            else:
+                for f in ("guest", "org"):
+                    if old.get(f):
+                        row[f] = old[f]
             # the feed's takeaways replace any placeholder/summary
             if row["takeaways"] and old.get("highlightIsSummary"):
                 row["highlight"] = default_highlight(row["takeaways"])
@@ -242,6 +257,8 @@ def main() -> int:
 
     EPISODES_PATH.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", "utf-8")
     AUDIO_PATH.write_text(json.dumps(audio, ensure_ascii=False, indent=2, sort_keys=True) + "\n", "utf-8")
+    GUEST_LINES_PATH.write_text(json.dumps(guest_lines, ensure_ascii=False, indent=2,
+                                           sort_keys=True, default=str) + "\n", "utf-8")
     untagged = sum(1 for r in merged if not r.get("themes"))
     print(f"{len(merged)} episodes written ({added} new, {updated} updated). {untagged} need themes → run scripts/tag_episodes.py")
     return 0
