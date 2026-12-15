@@ -12,8 +12,9 @@ interview) are linked; side videos that also carry an EP number (花絮, 精華,
 are. Only metadata (ID, title) is read; nothing is downloaded.
 
 Merge, don't overwrite: an episode that already has a youtubeId keeps it (fix a wrong
-match by editing episodes.json by hand). The one exception: if the linked video shows up in
-the list without 完整採訪 in its title, it is unlinked and the full interview (when listed) takes its place. Runs before every deploy (no key needed there).
+match by editing episodes.json by hand). Exceptions: a linked video that is no longer titled
+完整採訪, or that YouTube reports as removed, private or not embeddable, is unlinked, and the
+full interview in the list (e.g. a re-upload) takes its place in the same run. Runs before every deploy (no key needed there).
 --all needs a YouTube Data API v3 key in the environment or in .env as YOUTUBE_API_KEY.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -80,26 +82,35 @@ def from_api(key: str, limit: int = 0) -> list[tuple[str, str]]:
             return out
 
 
-def oembed_title(vid: str) -> str | None:
-    """A video's public title via YouTube's oEmbed endpoint (metadata only, no key)."""
+def video_status(vid: str) -> tuple[str, str | None]:
+    """("ok", title) for a public, embeddable video; ("gone", None) when YouTube says it is
+    removed, private or not embeddable (oEmbed 401/403/404); ("unknown", None) on network trouble.
+    Metadata only (YouTube's public oEmbed endpoint, no key)."""
+    q = urllib.parse.urlencode({"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"})
     try:
-        q = urllib.parse.urlencode({"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"})
-        return json.loads(get(f"https://www.youtube.com/oembed?{q}")).get("title")
+        return "ok", json.loads(get(f"https://www.youtube.com/oembed?{q}")).get("title")
+    except urllib.error.HTTPError as err:
+        return ("gone", None) if err.code in (401, 403, 404) else ("unknown", None)
     except Exception:
-        return None  # private, removed or unreachable: leave the link alone
+        return "unknown", None  # unreachable: leave the link alone
 
 
 def check_links(episodes: list[dict], count: int) -> list[int]:
-    """Re-read the titles of the newest `count` linked videos and unlink any that isn't the
-    full interview. Works even when the channel feed is down."""
+    """Re-check the newest `count` linked videos and unlink any that was taken down, made
+    private, or isn't (or is no longer titled) the full interview. A re-upload then takes the
+    slot when it appears in the video list. Works even when the channel feed is down."""
     linked = sorted((e for e in episodes if e.get("youtubeId")), key=lambda e: -e["ep"])[:count]
     dropped = []
     for e in linked:
-        title = oembed_title(e["youtubeId"])
-        if title and FULL_INTERVIEW not in title:
+        status, title = video_status(e["youtubeId"])
+        if status == "gone":
+            print(f"EP.{e['ep']}: linked video {e['youtubeId']} is no longer public; unlinked")
+        elif status == "ok" and title and FULL_INTERVIEW not in title:
             print(f"EP.{e['ep']}: linked video is not the full interview ({title}); unlinked")
-            del e["youtubeId"]
-            dropped.append(e["ep"])
+        else:
+            continue
+        del e["youtubeId"]
+        dropped.append(e["ep"])
     return dropped
 
 
@@ -132,6 +143,8 @@ def main() -> int:
     episodes = json.loads(EPISODES_PATH.read_text("utf-8"))
     by_ep = {e["ep"]: e for e in episodes}
     added, skipped, unlinked = [], 0, []
+    # Check existing links first, so a taken-down video's re-upload can take its place in this run.
+    unlinked += check_links(episodes, 10_000 if args.check_all else 10)
     # Undo earlier links to anything that isn't the full interview, so it can take the slot below.
     side = {vid for vid, title in videos if SIDE_VIDEO.search(title) or FULL_INTERVIEW not in title}
     for e in episodes:
@@ -145,16 +158,17 @@ def main() -> int:
             continue
         e = by_ep.get(int(m.group(1)))
         if e and not e.get("youtubeId"):
+            if video_status(vid)[0] == "gone":  # listed but private / not embeddable: don't link it
+                skipped += 1
+                continue
             e["youtubeId"] = vid
             added.append(e["ep"])
-
-    unlinked += check_links(episodes, 10_000 if args.check_all else 10)
 
     if added or unlinked:
         EPISODES_PATH.write_text(json.dumps(episodes, ensure_ascii=False, indent=2) + "\n", "utf-8")
     total = sum(1 for e in episodes if e.get("youtubeId"))
     if unlinked:
-        print("Unlinked side videos (花絮 etc.) from " + ", ".join(f"EP.{n}" for n in sorted(unlinked)))
+        print("Unlinked (side video, removed or private) from " + ", ".join(f"EP.{n}" for n in sorted(unlinked)))
     print(f"{len(videos)} videos read, {skipped} skipped (no EP number or side video); linked {len(added)} new "
           f"({', '.join(f'EP.{n}' for n in sorted(added)) or '—'}); {total} episodes have a video")
     return 0
