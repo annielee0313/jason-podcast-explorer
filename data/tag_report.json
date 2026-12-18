@@ -3337,6 +3337,20 @@
       "industry_proposal": "跨國企業管理",
       "reason": "本集聚焦團隊信任、心理安全感與主管溝通等領導議題，來賓為跨國企業經理人，資料未載明具體產業。",
       "confidence": "medium"
+    },
+    "254": {
+      "guest": "鄭婉婷 WanTing",
+      "org": "《能量複利》作者",
+      "title": "越努力，越覺得自己不夠好？你追求的成功，真的是自己想要的嗎？",
+      "model": "claude-opus-5-5",
+      "themes": [
+        "resilience",
+        "health"
+      ],
+      "industry": "education",
+      "industry_proposal": "",
+      "reason": "本集探討成就背後的匱乏感、努力與硬撐的界線及放下完美執念，屬心態與生活平衡議題；來賓為《能量複利》作者，書的主題偏個人成長，歸入教育類。",
+      "confidence": "medium"
     }
   },
   "industryProposals": {
